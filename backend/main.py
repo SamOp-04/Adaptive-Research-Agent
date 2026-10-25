@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import logging
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import time
@@ -35,12 +36,19 @@ from backend.skills.document_generation import GENERATED_FILES_DIR
 from backend.sse.events import to_sse_payload
 
 
+logger = logging.getLogger(__name__)
+
+
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    await init_db()
-    GENERATED_FILES_DIR.mkdir(parents=True, exist_ok=True)
-    _cleanup_generated_files()
-    yield
+    try:
+        await init_db()
+        GENERATED_FILES_DIR.mkdir(parents=True, exist_ok=True)
+        _cleanup_generated_files()
+        yield
+    except Exception:
+        logger.exception("Application startup or shutdown failed")
+        raise
 
 
 class ChatRequest(BaseModel):

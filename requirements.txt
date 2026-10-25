@@ -16,6 +16,7 @@ duckduckgo-search==6.3.5
 # --- Database / persistence (hosted Postgres) ---
 sqlalchemy==2.0.35
 asyncpg==0.29.0
+aiosqlite==0.20.0
 
 # --- Document generation (DOCX only; PDF needs WeasyPrint, see requirements-dev.txt) ---
 python-docx==1.1.2

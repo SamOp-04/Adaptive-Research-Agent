@@ -12,7 +12,6 @@ import {
   PanelLeftClose,
   PanelLeftOpen,
   SquarePen,
-  Sparkles,
   Square,
   Table2,
   Type,
@@ -381,9 +380,11 @@ export function ChatWindow() {
           >
             {historyOpen ? <PanelLeftClose className="h-4 w-4" /> : <PanelLeftOpen className="h-4 w-4" />}
           </button>
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-[var(--app-accent)] text-[var(--app-accent-text)]">
-            <Sparkles className="h-4 w-4" />
-          </span>
+          <img
+            src="/logo.png"
+            alt=""
+            className="h-7 w-7 rounded-lg object-contain"
+          />
           <span className="text-sm font-medium text-[var(--app-text-primary)]">Adaptive Research Agent</span>
         </div>
         <span className="text-[11px] text-[var(--app-text-tertiary)]">{sessionId ? "Saved" : "New session"}</span>
@@ -418,9 +419,11 @@ export function ChatWindow() {
           <div className="flex flex-1 flex-col items-center justify-center px-4 pb-24">
             <div className="w-full max-w-[640px]">
               <div className="mb-8 flex flex-col items-center text-center">
-                <span className="mb-4 flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--app-accent)] text-[var(--app-accent-text)]">
-                  <Sparkles className="h-5 w-5" />
-                </span>
+                <img
+                  src="/logo.png"
+                  alt="Adaptive Research Agent"
+                  className="mb-4 h-14 w-14 rounded-2xl object-contain"
+                />
                 <h1 className="text-[26px] font-semibold text-[var(--app-text-primary)]">
                   What should we look into?
                 </h1>

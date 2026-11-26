@@ -10,6 +10,7 @@ import { useMemo } from "react";
 
 import { CredibilityBadge } from "@/components/CredibilityBadge";
 import { stripMarkdown } from "@/lib/text";
+import type { SourceFinding } from "@/types/agent";
 
 
 type TableRow = Record<string, string | number | null | undefined>;
@@ -30,9 +31,11 @@ function displayDomain(url: string) {
 export function TableArtifact({
   rows,
   columns,
+  sources,
 }: {
   rows: TableRow[];
   columns?: string[];
+  sources?: SourceFinding[];
 }) {
   const keys = columns?.length ? columns : Object.keys(rows[0] ?? {});
   const orderedKeys = useMemo(() => {
@@ -86,41 +89,68 @@ export function TableArtifact({
   }
 
   return (
-    <div className="mt-4 overflow-x-auto rounded-xl border border-[var(--app-border)] bg-[var(--app-panel)]">
-      <table className="min-w-full text-left text-sm">
-        <thead>
-          {table.getHeaderGroups().map((headerGroup) => (
-            <tr key={headerGroup.id} className="border-b border-[var(--app-border)] bg-[var(--app-surface)]/60">
-              {headerGroup.headers.map((header) => (
-                <th key={header.id} className="px-3 py-2.5 text-xs font-medium capitalize tracking-wide text-[var(--app-text-secondary)]">
-                  {flexRender(header.column.columnDef.header, header.getContext())}
-                </th>
-              ))}
-            </tr>
-          ))}
-        </thead>
-        <tbody>
-          {table.getRowModel().rows.map((row) => (
-            <tr key={row.id} className="border-b border-[var(--app-border-soft)] transition last:border-b-0 hover:bg-[var(--app-surface)]/40">
-              {row.getVisibleCells().map((cell) => (
-                <td key={cell.id} className="max-w-xs px-3 py-2.5 align-top text-[var(--app-text-primary)]">
-                  <div className="break-words">{flexRender(cell.column.columnDef.cell, cell.getContext())}</div>
+    <>
+      <div className="mt-4 overflow-x-auto rounded-xl border border-[var(--app-border)] bg-[var(--app-panel)]">
+        <table className="min-w-full text-left text-sm">
+          <thead>
+            {table.getHeaderGroups().map((headerGroup) => (
+              <tr key={headerGroup.id} className="border-b border-[var(--app-border)] bg-[var(--app-surface)]/60">
+                {headerGroup.headers.map((header) => (
+                  <th key={header.id} className="px-3 py-2.5 text-xs font-medium capitalize tracking-wide text-[var(--app-text-secondary)]">
+                    {flexRender(header.column.columnDef.header, header.getContext())}
+                  </th>
+                ))}
+              </tr>
+            ))}
+          </thead>
+          <tbody>
+            {table.getRowModel().rows.map((row) => (
+              <tr key={row.id} className="border-b border-[var(--app-border-soft)] transition last:border-b-0 hover:bg-[var(--app-surface)]/40">
+                {row.getVisibleCells().map((cell) => (
+                  <td key={cell.id} className="max-w-xs px-3 py-2.5 align-top text-[var(--app-text-primary)]">
+                    <div className="break-words">{flexRender(cell.column.columnDef.cell, cell.getContext())}</div>
+                  </td>
+                ))}
+              </tr>
+            ))}
+            {hiddenRowCount ? (
+              <tr>
+                <td
+                  colSpan={orderedKeys.length}
+                  className="px-3 py-2 text-sm text-[var(--app-text-secondary)]"
+                >
+                  +{hiddenRowCount} more sources
                 </td>
-              ))}
-            </tr>
-          ))}
-          {hiddenRowCount ? (
-            <tr>
-              <td
-                colSpan={orderedKeys.length}
-                className="px-3 py-2 text-sm text-[var(--app-text-secondary)]"
+              </tr>
+            ) : null}
+          </tbody>
+        </table>
+      </div>
+      {sources?.length ? (
+        <ul className="mt-3 flex flex-wrap gap-2">
+          {sources.map((source, index) => {
+            const title = stripMarkdown(source.title || displayDomain(source.url));
+            const score = source.credibility?.score;
+            return (
+              <li
+                key={`${source.url}-${index}`}
+                className="flex items-center gap-2 rounded-lg border border-[var(--app-border)] bg-[var(--app-panel)] px-2.5 py-1.5 text-xs"
               >
-                +{hiddenRowCount} more sources
-              </td>
-            </tr>
-          ) : null}
-        </tbody>
-      </table>
-    </div>
+                <a
+                  className="max-w-56 truncate text-[var(--app-accent)] underline underline-offset-2"
+                  href={source.url}
+                  title={source.url}
+                  target="_blank"
+                  rel="noreferrer"
+                >
+                  {title}
+                </a>
+                <CredibilityBadge score={score} />
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </>
   );
 }

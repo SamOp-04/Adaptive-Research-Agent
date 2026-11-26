@@ -294,7 +294,11 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
         {message.artifact?.type === "chart" ? <ChartArtifact data={message.artifact.data} /> : null}
 
         {message.artifact?.type === "table" ? (
-          <TableArtifact rows={message.artifact.rows} columns={message.artifact.columns} />
+          <TableArtifact
+            rows={message.artifact.rows}
+            columns={message.artifact.columns}
+            sources={message.artifact.sources}
+          />
         ) : null}
 
         {isFileArtifact(message.artifact) ? (

@@ -31,6 +31,7 @@ export type TableArtifact = {
   type: "table";
   columns?: string[];
   rows: Array<Record<string, string | number | null | undefined>>;
+  sources?: SourceFinding[];
 };
 
 export type FileArtifact = {

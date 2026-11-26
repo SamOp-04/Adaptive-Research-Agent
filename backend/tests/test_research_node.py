@@ -41,6 +41,45 @@ def test_topical_relevance_rejects_unrelated_ai_regulation_result_for_nvidia_sto
     assert score == 0
 
 
+def test_topical_relevance_requires_trade_content_for_us_eu_imports_query():
+    query = "create a table comparing us and eu imports and exports"
+    off_topic_score = topical_relevance_score(
+        query,
+        query,
+        {
+            "title": "Comparing the US AI Executive Order and the EU AI Act",
+            "url": "https://example.com/ai-rules",
+            "snippet": "The United States executive order and European Union AI Act set policy.",
+        },
+    )
+    trade_score = topical_relevance_score(
+        query,
+        query,
+        {
+            "title": "US EU trade in goods",
+            "url": "https://ec.europa.eu/eurostat/trade",
+            "snippet": "US and EU trade statistics cover imports and exports of goods.",
+        },
+    )
+
+    assert off_topic_score == 0.0
+    assert trade_score > 0.0
+
+
+def test_topical_relevance_keeps_lowercase_named_terms_in_comparisons():
+    score = topical_relevance_score(
+        "compare python vs rust",
+        "compare python vs rust",
+        {
+            "title": "Python vs Rust benchmark",
+            "url": "https://example.com/python-rust",
+            "snippet": "Python and Rust are programming languages with different performance profiles.",
+        },
+    )
+
+    assert score > 0.0
+
+
 @pytest.mark.asyncio
 async def test_research_node_dedupes_repeated_urls_across_sub_questions(monkeypatch):
     async def fake_search_web(query: str, *, max_results: int):

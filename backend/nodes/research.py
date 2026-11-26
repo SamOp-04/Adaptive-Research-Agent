@@ -3,6 +3,7 @@ from __future__ import annotations
 import re
 
 from backend.graph.state import ResearchState, SourceFinding
+from backend.skills.query_cleanup import KNOWN_ENTITY_ACRONYMS, normalize_entities
 from backend.skills.source_evaluation import dedupe_findings_by_url, passes_credibility, score_source
 from backend.skills.text_cleanup import sanitize_finding_text
 from backend.skills.web_research import SearchResult, search_web
@@ -52,17 +53,39 @@ STOPWORDS = {
 GENERIC_TOPIC_TERMS = {
     "analysis",
     "brief",
+    "build",
+    "chart",
     "compare",
     "comparison",
+    "comparing",
     "context",
+    "create",
     "criteria",
+    "docx",
     "document",
+    "draw",
+    "generate",
+    "give",
+    "graph",
     "hunger",
     "impact",
+    "make",
+    "matrix",
+    "pdf",
+    "plot",
+    "prepare",
     "protest",
     "protests",
     "report",
+    "show",
+    "spreadsheet",
+    "table",
+    "visualisation",
+    "visualization",
+    "write",
     "summary",
+    "versus",
+    "vs",
 }
 TOKEN_RE = re.compile(r"[A-Za-z][A-Za-z0-9'-]*")
 
@@ -126,8 +149,22 @@ def topical_relevance_score(root_query: str, search_question: str, finding: Sour
         return 0.0
 
     named_terms = _named_query_terms(root_query)
-    if named_terms and not (named_terms & candidate_terms):
-        return 0.0
+    if named_terms:
+        matched_named_terms = named_terms & candidate_terms
+        if not matched_named_terms:
+            return 0.0
+
+        content_terms = root_terms - named_terms
+        if content_terms:
+            matched_content_terms = _content_term_variants(content_terms) & candidate_terms
+            if not matched_content_terms:
+                return 0.0
+        elif not (candidate_terms - named_terms):
+            return 0.0
+
+        score_terms = _content_term_variants(root_terms)
+        matched_terms = score_terms & candidate_terms
+        return round(min(1.0, len(matched_terms) / max(len(score_terms), 1)), 3)
 
     matched_root_terms = root_terms & candidate_terms
     if len(matched_root_terms) >= 2:
@@ -149,9 +186,13 @@ def topical_relevance_score(root_query: str, search_question: str, finding: Sour
 
 def _meaningful_terms(text: str) -> set[str]:
     terms: set[str] = set()
-    for raw in TOKEN_RE.findall(text.lower()):
+    for raw in TOKEN_RE.findall(normalize_entities(text).lower()):
         term = _normalize_term(raw)
-        if len(term) < 3 or term in STOPWORDS:
+        if (
+            (len(term) < 3 and term not in KNOWN_ENTITY_ACRONYMS)
+            or term in STOPWORDS
+            or term in GENERIC_TOPIC_TERMS
+        ):
             continue
         terms.add(term)
     return terms
@@ -159,14 +200,40 @@ def _meaningful_terms(text: str) -> set[str]:
 
 def _named_query_terms(query: str) -> set[str]:
     named: set[str] = set()
-    tokens = TOKEN_RE.findall(query)
+    tokens = TOKEN_RE.findall(normalize_entities(query))
     for index, token in enumerate(tokens):
         normalized = _normalize_term(token.lower())
+        if normalized in KNOWN_ENTITY_ACRONYMS:
+            named.add(normalized)
+            continue
         if len(normalized) < 3 or normalized in STOPWORDS or normalized in GENERIC_TOPIC_TERMS:
             continue
         if token.isupper() or (token[:1].isupper() and index > 0):
             named.add(normalized)
+
+    for index, token in enumerate(tokens):
+        if token.lower() not in {"vs", "versus"}:
+            continue
+        for neighbor in (index - 1, index + 1):
+            if not 0 <= neighbor < len(tokens):
+                continue
+            normalized = _normalize_term(tokens[neighbor].lower())
+            if (
+                normalized not in STOPWORDS
+                and normalized not in GENERIC_TOPIC_TERMS
+                and len(normalized) >= 3
+            ):
+                named.add(normalized)
     return named
+
+
+def _content_term_variants(terms: set[str]) -> set[str]:
+    variants = set(terms)
+    if {"import", "export"} & terms:
+        variants.add("trade")
+    if "trade" in terms:
+        variants.update({"import", "export"})
+    return variants
 
 
 def _normalize_term(term: str) -> str:

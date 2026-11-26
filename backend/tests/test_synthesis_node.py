@@ -96,6 +96,31 @@ async def test_synthesis_prompt_for_pdf_writes_document_body_not_external_pdf_li
 
 
 @pytest.mark.asyncio
+async def test_comparison_document_prompt_requests_markdown_table_not_chart_image(monkeypatch):
+    captured = {}
+
+    class FakeClient:
+        async def chat(self, messages, **kwargs):
+            captured["messages"] = messages
+            return "Comparison report."
+
+    monkeypatch.setattr("backend.llm.ollama_client.OllamaClient", lambda: FakeClient())
+
+    await synthesize_with_ollama(
+        "Write a PDF report comparing AWS vs Azure",
+        [
+            {"title": "AWS source", "snippet": "AWS evidence.", "url": "https://example.com/a"},
+            {"title": "Azure source", "snippet": "Azure evidence.", "url": "https://example.com/b"},
+        ],
+        output_type="pdf",
+    )
+
+    prompt_text = "\n".join(message["content"] for message in captured["messages"])
+    assert "Markdown comparison table in the document body" in prompt_text
+    assert "Do not try to embed a chart image" in prompt_text
+
+
+@pytest.mark.asyncio
 async def test_synthesis_node_passes_output_type_to_synthesis(monkeypatch):
     captured = {}
 

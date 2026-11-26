@@ -6,6 +6,11 @@ from typing import Any
 
 from backend.graph.state import Depth, OutputType, ResearchState
 from backend.llm.ollama_client import OllamaClient
+from backend.skills.intent_keywords import (
+    detect_explicit_document_format as _shared_detect_explicit_document_format,
+    infer_query_type,
+    pick_output_type,
+)
 
 
 QueryType = str
@@ -37,32 +42,15 @@ Return exactly this JSON object:
 Set needs_research to false for greetings, thanks, casual conversation, capability questions,
 or simple requests that do not need current or sourced information. Set it to true when the
 user asks for facts, explanations, comparisons, recommendations, analysis, or current information.
-Choose the output_type the user would most likely want even when they do not explicitly name a format.
-Use "table" for comparisons, rankings, feature matrices, structured pros/cons, or multi-item evaluations.
-Use "chart" for numeric trends, time series, distributions, or metric comparisons.
-Use "docx" or "pdf" for report-like deliverables, briefs meant to be shared, or long-form formatted output.
-Use "text" for direct answers and short explanations.
+Use these output rules in order:
+1. Respect a UI-selected output type.
+2. An explicitly named PDF or DOCX format wins; if both are named, choose the one mentioned first.
+3. A generated report/document/brief defaults to PDF. Choose DOCX only when Word or editability is requested.
+4. An explicit chart or table request wins over weaker comparison/trend wording; if both are explicit, use the one mentioned first.
+5. Otherwise score each distinct shared keyword once (strong = 3, weak = 1). A mode wins only at 3 or more points and with a lead of at least 2 over the runner-up. Compare-heavy named-item evaluations use tables; one numeric metric across years, periods, or categories uses charts.
+6. If no mode has a clear score winner, use the request context to classify it; choose text for short factual answers without a clear structured-output request.
+Use a Markdown comparison table in a requested PDF/DOCX when the request is comparison-heavy or numeric-heavy. Do not embed a chart image in a document.
 """
-
-
-_PDF_RE = re.compile(r"\bpdf\b", flags=re.IGNORECASE)
-_DOCX_RE = re.compile(
-    r"\b(?:docx|word\s+docs?|word\s+documents?|ms\s+word)\b",
-    flags=re.IGNORECASE,
-)
-_EXPLICIT_STRUCTURED_OUTPUT_RE = re.compile(
-    r"\b(chart|graph|plot|visualization|table|spreadsheet|matrix)\b",
-    flags=re.IGNORECASE,
-)
-# "brief" is only a deliverable noun when it is not used as an adjective ("a brief overview").
-_GENERATION_RE = re.compile(
-    r"\b(?:create|make|write|generate|give|export|prepare)\b[^.?!\n]{0,40}?"
-    r"\b(?:documents?|reports?|whitepapers?|white\s+papers?"
-    r"|briefs?(?!\s+(?:overview|explanation|summary|description|answer|introduction|intro"
-    r"|history|look|idea|comparison|note|rundown|walkthrough)))\b",
-    flags=re.IGNORECASE,
-)
-
 
 def detect_explicit_document_format(query: str) -> OutputType | None:
     """Return "pdf"/"docx" when the user names a document format or asks for a document.
@@ -70,18 +58,7 @@ def detect_explicit_document_format(query: str) -> OutputType | None:
     An explicit format wins over everything except a UI-selected output type. If no format is
     named but the user asks to generate a document/report, PDF is the default.
     """
-    text = query or ""
-    pdf_match = _PDF_RE.search(text)
-    docx_match = _DOCX_RE.search(text)
-    if pdf_match and docx_match:
-        return "pdf" if pdf_match.start() < docx_match.start() else "docx"
-    if pdf_match:
-        return "pdf"
-    if docx_match:
-        return "docx"
-    if _GENERATION_RE.search(text):
-        return "pdf"
-    return None
+    return _shared_detect_explicit_document_format(query)
 
 
 def _infer_depth(query: str) -> Depth:
@@ -96,36 +73,11 @@ def _infer_depth(query: str) -> Depth:
 def _infer_output_type(query: str, current: OutputType | None) -> OutputType:
     if current and current != "text":
         return current
-
-    explicit = detect_explicit_document_format(query)
-    if explicit:
-        return explicit
-
-    explicit_structured = _detect_explicit_structured_output(query)
-    if explicit_structured:
-        return explicit_structured
-
-    lowered = query.lower()
-    if any(token in lowered for token in ("chart", "graph", "plot", "trend")):
-        return "chart"
-    if any(token in lowered for token in ("table", "compare", "matrix", "spreadsheet")):
-        return "table"
-    if "pdf" in lowered:
-        return "pdf"
-    if any(token in lowered for token in ("docx", "document", "report file")):
-        return "docx"
-    return "text"
+    return pick_output_type(query) or "text"
 
 
 def _infer_query_type(query: str) -> QueryType:
-    lowered = query.lower()
-    if any(token in lowered for token in ("compare", "versus", " vs ", "matrix", "ranking")):
-        return "comparative"
-    if any(token in lowered for token in ("why", "impact", "trend", "tradeoff", "analysis")):
-        return "analytical"
-    if any(token in lowered for token in ("explore", "map", "landscape", "opportunities")):
-        return "exploratory"
-    return "factual"
+    return infer_query_type(query)
 
 
 async def classify_intent(state: ResearchState) -> ResearchState:
@@ -148,9 +100,9 @@ async def classify_intent(state: ResearchState) -> ResearchState:
         return {
             "needs_research": (
                 llm_classification.get("needs_research") != "false"
-                or _detect_explicit_structured_output(query) is not None
+                or pick_output_type(query) is not None
             ),
-            "query_type": llm_classification["query_type"],
+            "query_type": _infer_query_type(query),
             "depth": llm_classification["depth"],
             "output_type": output_type,
         }
@@ -231,25 +183,13 @@ def _validate_output_type(parsed: dict[str, Any]) -> OutputType | None:
 
 
 def _resolve_output_type(inferred: str, current: OutputType | None, query: str = "") -> OutputType:
-    # Priority: UI-selected > explicit format in the query > LLM classification.
+    # Priority: UI-selected > shared keyword rules > LLM classification.
     if current and current != "text":
         return current
-    explicit = detect_explicit_document_format(query)
-    if explicit:
-        return explicit
-    explicit_structured = _detect_explicit_structured_output(query)
-    if explicit_structured:
-        return explicit_structured
+    selected = pick_output_type(query)
+    if selected:
+        return selected
     return inferred  # type: ignore[return-value]
-
-
-def _detect_explicit_structured_output(query: str) -> OutputType | None:
-    match = _EXPLICIT_STRUCTURED_OUTPUT_RE.search(query)
-    if not match:
-        return None
-    if match.group(1).lower() in {"chart", "graph", "plot", "visualization"}:
-        return "chart"
-    return "table"
 
 
 def _infer_needs_research(query: str) -> bool:

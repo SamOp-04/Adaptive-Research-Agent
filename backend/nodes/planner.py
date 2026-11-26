@@ -3,11 +3,14 @@ from __future__ import annotations
 import re
 
 from backend.graph.state import ResearchState
+from backend.skills.intent_keywords import pick_output_type
+from backend.skills.query_cleanup import extract_topic
 
 
 def planner_node(state: ResearchState) -> ResearchState:
     query = state.get("query", "").strip()
-    search_query = _query_with_context(query, state.get("conversation_context", ""))
+    topic = extract_topic(query)
+    search_query = _query_with_context(topic, state.get("conversation_context", ""))
     depth = state.get("depth", "standard")
     query_type = state.get("query_type", "exploratory")
 
@@ -23,9 +26,9 @@ def planner_node(state: ResearchState) -> ResearchState:
         ]
     elif query_type == "comparative":
         sub_questions = [
-            search_query,
-            f"What criteria are most useful for comparing {search_query}?",
-            f"What reputable data sources compare {search_query}?",
+            topic,
+            f"What criteria are most useful for comparing {topic}?",
+            f"What reputable data sources compare {topic}?",
         ]
     else:
         sub_questions = [
@@ -35,6 +38,8 @@ def planner_node(state: ResearchState) -> ResearchState:
         ]
 
     output_type = state.get("output_type", "text")
+    if output_type == "text":
+        output_type = pick_output_type(query) or output_type
     if output_type == "chart":
         if re.search(r"\bbefore\b", search_query, flags=re.IGNORECASE) and re.search(
             r"\bafter\b", search_query, flags=re.IGNORECASE
@@ -51,9 +56,10 @@ def planner_node(state: ResearchState) -> ResearchState:
             )
     elif output_type == "table":
         sub_questions.append(
-            f"For {search_query}, identify options that can be compared on shared decision "
+            f"For {topic}, identify options that can be compared on shared decision "
             "criteria and find reliable evidence for those criteria."
         )
+        sub_questions.append(f"{topic} official statistics latest data")
 
     return {"sub_questions": [item for item in sub_questions if item]}
 

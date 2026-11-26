@@ -7,6 +7,7 @@ import ollama
 
 from backend.config.settings import get_settings
 from backend.graph.state import OutputType, SourceFinding
+from backend.skills.intent_keywords import score_output_modes
 
 
 SYNTHESIS_STYLE_INSTRUCTIONS = (
@@ -112,7 +113,7 @@ async def synthesize_with_ollama(
                 f"{conversation_section}Question: {query}\n\nFindings:\n{context}\n\n"
                 "Answer with clear caveats and cite source URLs inline. "
                 "Do not add a separate Sources section; the app renders sources separately. "
-                f"{_synthesis_instructions(output_type)}"
+                f"{_synthesis_instructions(output_type, query)}"
             ),
         },
     ]
@@ -122,10 +123,17 @@ async def synthesize_with_ollama(
         return None
 
 
-def _synthesis_instructions(output_type: OutputType) -> str:
+def _synthesis_instructions(output_type: OutputType, query: str = "") -> str:
     instructions = [SYNTHESIS_STYLE_INSTRUCTIONS, GROUNDING_INSTRUCTIONS]
     if output_type in {"docx", "pdf"}:
         instructions.append(DOCUMENT_OUTPUT_INSTRUCTIONS)
+        scores = score_output_modes(query)
+        if scores["table"] >= 3 or scores["chart"] >= 3:
+            instructions.append(
+                "For this comparison-heavy or numeric-heavy request, include one concise "
+                "Markdown comparison table in the document body, using only values supported "
+                "by the findings. Do not try to embed a chart image."
+            )
     return " ".join(instructions)
 
 

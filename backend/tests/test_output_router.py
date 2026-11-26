@@ -1,6 +1,8 @@
 from __future__ import annotations
 
+import calendar
 import json
+from datetime import date, timedelta
 
 import pytest
 
@@ -8,8 +10,33 @@ from backend.nodes.intent_classifier import classify_intent
 from backend.nodes.output_router import (
     _classify_output_with_llm,
     _extract_chart_points_with_llm,
+    _validate_comparison_table,
     output_router_node,
 )
+
+
+def _patch_table_extractor(monkeypatch, response: str | None = None):
+    class FakeClient:
+        async def chat(self, messages, **kwargs):
+            if response is None:
+                raise RuntimeError("no table response configured")
+            return response
+
+    monkeypatch.setattr("backend.nodes.output_router.OllamaClient", lambda: FakeClient())
+
+
+def test_comparison_table_validator_requires_two_criteria_with_real_values():
+    result = _validate_comparison_table(
+        {
+            "columns": ["Item", "Price", "Exports"],
+            "rows": [
+                {"Item": "Option A", "Price": "$10", "Exports": "-"},
+                {"Item": "Option B", "Price": "$12", "Exports": "-"},
+            ],
+        }
+    )
+
+    assert result is None
 
 
 @pytest.mark.asyncio
@@ -166,6 +193,10 @@ async def test_output_router_allows_two_supported_points_for_explicit_comparison
             {"label": labels[1], "value": 150, "unit": "currency"},
         ]
 
+    async def fake_fetch_daily_closes(ticker, start, end):
+        return []
+
+    monkeypatch.setattr("backend.nodes.output_router.fetch_daily_closes", fake_fetch_daily_closes)
     monkeypatch.setattr(
         "backend.nodes.output_router._extract_chart_points_with_llm",
         fake_extract_chart_points_with_llm,
@@ -185,6 +216,150 @@ async def test_output_router_allows_two_supported_points_for_explicit_comparison
 
     assert state["artifact"]["type"] == "chart"
     assert [point["label"] for point in state["artifact"]["data"]] == labels
+
+
+@pytest.mark.asyncio
+async def test_output_router_builds_recent_stock_trend_chart(monkeypatch):
+    today = date.today()
+    closes = [
+        (today - timedelta(days=5 - index), 100.0 + index * 2)
+        for index in range(6)
+    ]
+    fetch_arguments = {}
+
+    async def fake_fetch_daily_closes(ticker, start, end):
+        fetch_arguments.update(ticker=ticker, start=start, end=end)
+        return closes
+
+    async def fail_if_called(*args, **kwargs):
+        raise AssertionError("event extraction must not run for a recent trend query")
+
+    monkeypatch.setattr("backend.nodes.output_router.fetch_daily_closes", fake_fetch_daily_closes)
+    monkeypatch.setattr("backend.nodes.output_router._extract_event_dates_with_llm", fail_if_called)
+
+    state = await output_router_node(
+        {
+            "query": "trend in nvidia shares recently chart",
+            "output_type": "chart",
+            "answer": "NVIDIA recent share trend.",
+            "findings": [],
+        }
+    )
+
+    assert state["artifact"]["type"] == "chart"
+    assert len(state["artifact"]["data"]) == 6
+    assert "Price trend (NVDA; Yahoo Finance daily closes" in state["answer"]
+    assert "Period high:" in state["answer"]
+    assert fetch_arguments == {
+        "ticker": "NVDA",
+        "start": today - timedelta(days=30),
+        "end": today,
+    }
+
+
+@pytest.mark.asyncio
+async def test_output_router_uses_explicit_year_range_for_stock_chart(monkeypatch):
+    closes = [
+        (date(year, month, calendar.monthrange(year, month)[1]), float(year + month))
+        for year in (2024, 2025)
+        for month in range(1, 13)
+    ]
+    fetch_arguments = {}
+
+    async def fake_fetch_daily_closes(ticker, start, end):
+        fetch_arguments.update(ticker=ticker, start=start, end=end)
+        return closes
+
+    async def fail_if_called(*args, **kwargs):
+        raise AssertionError("event extraction must not run for explicit year-range trends")
+
+    def fail_period_parser(*args, **kwargs):
+        raise AssertionError("explicit year ranges must not use a recent-period window")
+
+    monkeypatch.setattr("backend.nodes.output_router.fetch_daily_closes", fake_fetch_daily_closes)
+    monkeypatch.setattr("backend.nodes.output_router._extract_event_dates_with_llm", fail_if_called)
+    monkeypatch.setattr("backend.nodes.output_router.parse_period_days", fail_period_parser)
+
+    state = await output_router_node(
+        {
+            "query": "create a chart on nvidia stocks 2024 vs 2025",
+            "output_type": "chart",
+            "answer": "NVIDIA share prices.",
+            "findings": [],
+        }
+    )
+
+    assert state["artifact"]["type"] == "chart"
+    assert len(state["artifact"]["data"]) == 24
+    assert state["artifact"]["data"][0]["label"] == "Jan 2024"
+    assert state["artifact"]["data"][-1]["label"] == "Dec 2025"
+    assert "window: 2024-01-31 to 2025-12-31" in state["answer"]
+    assert fetch_arguments == {
+        "ticker": "NVDA",
+        "start": date(2024, 1, 1),
+        "end": date(2025, 12, 31),
+    }
+
+
+@pytest.mark.asyncio
+async def test_output_router_does_not_fall_back_to_recent_window_on_year_fetch_error(monkeypatch):
+    fetch_arguments = []
+
+    async def fail_fetch_daily_closes(ticker, start, end):
+        fetch_arguments.append((ticker, start, end))
+        raise RuntimeError("Yahoo Finance unavailable")
+
+    async def no_snippet_chart(*args, **kwargs):
+        return None
+
+    def fail_period_parser(*args, **kwargs):
+        raise AssertionError("year fetch failures must not retry with a recent-period window")
+
+    monkeypatch.setattr("backend.nodes.output_router.fetch_daily_closes", fail_fetch_daily_closes)
+    monkeypatch.setattr("backend.nodes.output_router._extract_chart_points_with_llm", no_snippet_chart)
+    monkeypatch.setattr("backend.nodes.output_router.parse_period_days", fail_period_parser)
+
+    state = await output_router_node(
+        {
+            "query": "create a chart on nvidia stocks 2024 vs 2025",
+            "output_type": "chart",
+            "answer": "",
+            "findings": [],
+            "errors": [],
+        }
+    )
+
+    assert fetch_arguments == [("NVDA", date(2024, 1, 1), date(2025, 12, 31))]
+    assert state["artifact"] is None
+    assert "Price data for NVDA could not be fetched" in state["answer"]
+    assert state["errors"] == ["Price fetch failed for NVDA: Yahoo Finance unavailable"]
+
+
+@pytest.mark.asyncio
+async def test_output_router_reports_stock_specific_notice_on_price_fetch_error(monkeypatch):
+    async def fail_fetch_daily_closes(ticker, start, end):
+        raise RuntimeError("Yahoo Finance unavailable")
+
+    async def no_snippet_chart(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("backend.nodes.output_router.fetch_daily_closes", fail_fetch_daily_closes)
+    monkeypatch.setattr("backend.nodes.output_router._extract_chart_points_with_llm", no_snippet_chart)
+
+    state = await output_router_node(
+        {
+            "query": "trend in nvidia shares recently chart",
+            "output_type": "chart",
+            "answer": "",
+            "findings": [],
+            "errors": [],
+        }
+    )
+
+    assert state["artifact"] is None
+    assert "Price data for NVDA could not be fetched" in state["answer"]
+    assert "last 3 months" in state["answer"]
+    assert state["errors"] == ["Price fetch failed for NVDA: Yahoo Finance unavailable"]
 
 
 @pytest.mark.asyncio
@@ -270,6 +445,7 @@ async def test_output_router_refines_ambiguous_text_to_table(monkeypatch):
         "backend.nodes.output_router._classify_output_with_llm",
         fake_classify_output_with_llm,
     )
+    _patch_table_extractor(monkeypatch)
 
     findings = [
         {
@@ -386,6 +562,7 @@ async def test_output_router_refines_differ_query_when_findings_corroborate(monk
         "backend.nodes.output_router._classify_output_with_llm",
         fake_classify_output_with_llm,
     )
+    _patch_table_extractor(monkeypatch)
 
     findings = [
         {
@@ -426,6 +603,154 @@ async def test_output_router_refines_differ_query_when_findings_corroborate(monk
 
     assert state["output_type"] == "table"
     assert state["artifact"]["type"] == "table"
+
+
+@pytest.mark.asyncio
+async def test_output_router_extracts_comparison_table_and_preserves_sources(monkeypatch):
+    _patch_table_extractor(
+        monkeypatch,
+        '{"columns":["Item","Price","Battery life"],"rows":['
+        '{"Item":"Phone A","Price":"$799","Battery life":"12 hours"},'
+        '{"Item":"Phone B","Price":"$699","Battery life":"-"}]}',
+    )
+    findings = [
+        {
+            "title": "Phone A review",
+            "url": "https://example.com/a",
+            "snippet": "Phone A costs $799 and lasts 12 hours.",
+            "credibility": {"score": 0.9, "tier": "high"},
+        },
+        {
+            "title": "Phone B review",
+            "url": "https://example.com/b",
+            "snippet": "Phone B costs $699.",
+            "credibility": {"score": 0.8, "tier": "high"},
+        },
+    ]
+
+    state = await output_router_node(
+        {
+            "query": "compare Phone A vs Phone B",
+            "output_type": "table",
+            "findings": findings,
+            "answer": "Phone A costs more and has a reported 12-hour battery life.",
+        }
+    )
+
+    assert state["artifact"]["columns"] == ["Item", "Price", "Battery life"]
+    assert state["artifact"]["rows"] == [
+        {"Item": "Phone A", "Price": "$799", "Battery life": "12 hours"},
+        {"Item": "Phone B", "Price": "$699", "Battery life": "-"},
+    ]
+    assert state["artifact"]["sources"][0]["credibility"]["score"] == 0.9
+
+
+@pytest.mark.asyncio
+async def test_output_router_rejects_invalid_comparison_table_and_uses_sources_fallback(monkeypatch):
+    _patch_table_extractor(
+        monkeypatch,
+        '{"columns":["Item","Price","Features"],"rows":['
+        '{"Item":"Phone A","Price":"$799","Features":"OLED"},'
+        '{"Item":"Phone A","Price":"$699","Features":"LCD"}]}',
+    )
+    state = await output_router_node(
+        {
+            "query": "compare Phone A vs Phone B",
+            "output_type": "table",
+            "findings": [
+                {
+                    "title": "Phone A review",
+                    "url": "https://example.com/a",
+                    "snippet": "Phone A costs $799.",
+                    "credibility": {"score": 0.9},
+                }
+            ],
+            "answer": "Phone A costs $799.",
+        }
+    )
+
+    assert state["artifact"]["columns"] == ["title", "url", "credibility"]
+    assert state["artifact"]["rows"][0]["credibility"] == 0.9
+    assert state["artifact"]["sources"][0]["url"] == "https://example.com/a"
+
+
+@pytest.mark.asyncio
+async def test_output_router_uses_world_bank_trade_table_without_llm(monkeypatch):
+    async def fake_fetch_trade_series(entities, years=5):
+        assert entities == ["us", "eu"]
+        return {
+            "us": {
+                "exports": {2024: 90_000_000_000.0},
+                "imports": {2024: 50_000_000_000.0},
+            },
+            "eu": {
+                "exports": {2025: 110_000_000_000.0},
+                "imports": {2025: 80_000_000_000.0},
+            },
+        }
+
+    async def fail_if_called(*args, **kwargs):
+        raise AssertionError("the structured trade-data path must not call the table LLM")
+
+    monkeypatch.setattr("backend.nodes.output_router.fetch_trade_series", fake_fetch_trade_series)
+    monkeypatch.setattr(
+        "backend.nodes.output_router._extract_comparison_table_with_llm",
+        fail_if_called,
+    )
+
+    state = await output_router_node(
+        {
+            "query": "create a table comparing us and eu imports and exports",
+            "output_type": "table",
+            "answer": "Here is the latest trade comparison.",
+            "findings": [],
+        }
+    )
+
+    assert state["artifact"]["type"] == "table"
+    assert any("Exports" in column for column in state["artifact"]["columns"])
+    assert any("Imports" in column for column in state["artifact"]["columns"])
+    assert any("Trade balance" in column for column in state["artifact"]["columns"])
+    assert len(state["artifact"]["rows"]) == 2
+    assert "World Bank goods and services" in state["answer"]
+    assert "not directly comparable to the US" in state["answer"]
+
+
+@pytest.mark.asyncio
+async def test_output_router_trade_failure_falls_back_with_notice_and_error(monkeypatch):
+    async def fail_trade_fetch(entities, years=5):
+        raise RuntimeError("World Bank unavailable")
+
+    async def no_table(*args, **kwargs):
+        return None
+
+    monkeypatch.setattr("backend.nodes.output_router.fetch_trade_series", fail_trade_fetch)
+    monkeypatch.setattr(
+        "backend.nodes.output_router._extract_comparison_table_with_llm",
+        no_table,
+    )
+
+    state = await output_router_node(
+        {
+            "query": "create a table comparing us and eu imports and exports",
+            "output_type": "table",
+            "answer": "Trade research answer.",
+            "findings": [
+                {
+                    "title": "Census trade page",
+                    "url": "https://census.gov/trade",
+                    "snippet": "Trade data source.",
+                    "credibility": {"score": 0.9},
+                }
+            ],
+        }
+    )
+
+    assert state["artifact"]["columns"] == ["title", "url", "credibility"]
+    assert state["answer"].startswith(
+        "I could not build a comparison table from the research, so this table lists the sources instead."
+    )
+    assert any("World Bank trade data failed" in error for error in state["errors"])
 
 
 @pytest.mark.asyncio

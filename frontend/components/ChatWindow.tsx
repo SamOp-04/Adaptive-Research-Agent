@@ -422,7 +422,7 @@ export function ChatWindow() {
                 <img
                   src="/logo.png"
                   alt="Adaptive Research Agent"
-                  className="mb-4 h-14 w-14 rounded-2xl object-contain"
+                  className="mb-4 h-[168px] w-[168px] rounded-2xl object-contain"
                 />
                 <h1 className="text-[26px] font-semibold text-[var(--app-text-primary)]">
                   What should we look into?

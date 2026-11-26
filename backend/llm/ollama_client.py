@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import os
+import re
 
 import ollama
 
@@ -30,6 +31,34 @@ DOCUMENT_OUTPUT_INSTRUCTIONS = (
     "link to other external documents. Do not include instructions for how to build or "
     "format a Word/PDF document; that step is already handled automatically."
 )
+AGENT_CAPABILITIES = (
+    "You are the writing layer of a research agent. The surrounding app can search the web, "
+    "render charts and tables, and automatically generate downloadable PDF and DOCX reports "
+    "from your text. If the user asks for a PDF, DOCX, chart, or table, never say you cannot "
+    "create it, never apologize for lacking file abilities, and never suggest Word, Google Docs, "
+    "or other tools; the app delivers the file."
+)
+
+# Matches past "I can't create a PDF" style refusals so they are not carried forward.
+REFUSAL_RE = re.compile(
+    r"(?:can(?:['\u2019]|no)t|unable\s+to|not\s+able\s+to)\s+(?:directly\s+|actually\s+)?"
+    r"(?:create|generate|make|produce|provide).{0,60}(?:pdf|docx?|document|file)",
+    flags=re.IGNORECASE,
+)
+
+
+def strip_refusal_sentences(text: str) -> str:
+    """Remove sentences that claim the agent cannot create a document/file."""
+    if not text or not REFUSAL_RE.search(text):
+        return text
+    cleaned_lines: list[str] = []
+    for line in text.split("\n"):
+        if REFUSAL_RE.search(line):
+            sentences = re.split(r"(?<=[.!?])\s+", line)
+            line = " ".join(sentence for sentence in sentences if not REFUSAL_RE.search(sentence))
+        cleaned_lines.append(line)
+    cleaned = "\n".join(cleaned_lines)
+    return re.sub(r"\n{3,}", "\n\n", cleaned).strip()
 
 
 class OllamaClient:
@@ -71,6 +100,7 @@ async def synthesize_with_ollama(
         {
             "role": "system",
             "content": (
+                f"{AGENT_CAPABILITIES}\n\n"
                 "You synthesize web research into concise, sourced answers. You are strictly "
                 "grounded in the findings you are given: you never invent facts, quotes, statistics, "
                 "or citations that are not present in them."
@@ -99,14 +129,23 @@ def _synthesis_instructions(output_type: OutputType) -> str:
     return " ".join(instructions)
 
 
-async def answer_without_sources(query: str, *, conversation_context: str = "") -> str | None:
+async def answer_without_sources(
+    query: str,
+    *,
+    conversation_context: str = "",
+    output_type: OutputType = "text",
+) -> str | None:
     conversation_section = _conversation_context_section(conversation_context)
+    document_section = f" {DOCUMENT_OUTPUT_INSTRUCTIONS}" if output_type in {"docx", "pdf"} else ""
     messages = [
         {
             "role": "system",
             "content": (
+                f"{AGENT_CAPABILITIES}\n\n"
                 "You answer concisely when live web research is unavailable. "
-                "Do not invent citations, URLs, dates, statistics, or source-backed claims."
+                "Do not invent citations, URLs, dates, statistics, or source-backed claims. "
+                "If asked what you can do, say you can research topics on the web, build charts "
+                "and tables, and deliver PDF and DOCX reports."
             ),
         },
         {
@@ -114,6 +153,7 @@ async def answer_without_sources(query: str, *, conversation_context: str = "") 
             "content": (
                 f"{conversation_section}Question: {query}\n\n"
                 "Give a helpful general answer and clearly state that it is unsourced."
+                f"{document_section}"
             ),
         },
     ]
@@ -124,7 +164,7 @@ async def answer_without_sources(query: str, *, conversation_context: str = "") 
 
 
 def _conversation_context_section(conversation_context: str) -> str:
-    context = conversation_context.strip()
+    context = _scrub_refusals(conversation_context.strip())
     if not context:
         return ""
     return (
@@ -132,3 +172,13 @@ def _conversation_context_section(conversation_context: str) -> str:
         "Do not treat it as source evidence:\n"
         f"{context[:3000]}\n\n"
     )
+
+
+def _scrub_refusals(context: str) -> str:
+    """Drop earlier Assistant lines that claimed it could not create a PDF/DOCX."""
+    kept = [
+        line
+        for line in context.split("\n")
+        if not (line.lstrip().lower().startswith("assistant") and REFUSAL_RE.search(line))
+    ]
+    return "\n".join(kept).strip()

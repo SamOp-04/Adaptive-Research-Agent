@@ -38,6 +38,7 @@ class ResearchState(TypedDict, total=False):
     findings: list[SourceFinding]
     key_findings: list[str]
     answer: str
+    document_body: str
     artifact: dict[str, Any] | None
     events: list[StepEvent]
     errors: list[str]

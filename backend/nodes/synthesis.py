@@ -1,23 +1,33 @@
 from __future__ import annotations
 
 from backend.graph.state import ResearchState, SourceFinding
-from backend.llm.ollama_client import answer_without_sources, synthesize_with_ollama
+from backend.llm.ollama_client import answer_without_sources, strip_refusal_sentences, synthesize_with_ollama
 
 
 async def synthesis_node(state: ResearchState) -> ResearchState:
     findings = state.get("findings", [])
     conversation_context = state.get("conversation_context", "")
+    output_type = state.get("output_type", "text")
+    is_document = output_type in ("docx", "pdf")
+    # Only pass output_type for documents so the default call shape stays unchanged.
+    extra = {"output_type": output_type} if is_document else {}
     if not state.get("needs_research", True):
         answer = await answer_without_sources(
             state.get("query", ""),
             conversation_context=conversation_context,
+            **extra,
         )
+        if is_document and answer:
+            answer = strip_refusal_sentences(answer)
         return {"answer": answer or "I am an adaptive research assistant that researches substantive questions and helps with follow-up analysis.", "key_findings": []}
     if not findings:
         fallback_answer = await answer_without_sources(
             state.get("query", ""),
             conversation_context=conversation_context,
+            **extra,
         )
+        if is_document and fallback_answer:
+            fallback_answer = strip_refusal_sentences(fallback_answer)
         return {
             "answer": fallback_answer or _no_results_message(),
             "key_findings": [],
@@ -26,9 +36,11 @@ async def synthesis_node(state: ResearchState) -> ResearchState:
     answer = await synthesize_with_ollama(
         state.get("query", ""),
         findings,
-        output_type=state.get("output_type", "text"),
+        output_type=output_type,
         conversation_context=conversation_context,
     )
+    if is_document and answer:
+        answer = strip_refusal_sentences(answer)
     return {
         "answer": answer or _fallback_summary(state.get("query", ""), findings),
         "key_findings": _fallback_key_findings(findings),

@@ -108,7 +108,108 @@ async def output_router_node(state: ResearchState) -> ResearchState:
 
     output_type = await _resolve_final_output_type(state, output_type)
 
+    if output_type in ("docx", "pdf"):
+        return _build_document_result(state, output_type, findings)
+
     return {"output_type": output_type, "artifact": await _build_artifact(state, output_type, findings)}
+
+
+def _build_document_result(
+    state: ResearchState,
+    requested: OutputType,
+    findings: list[dict[str, Any]],
+) -> ResearchState:
+    """Build the PDF/DOCX file and replace the chat answer with a short notice.
+
+    The full text stays in ``document_body`` (and inside the file); chat only gets a short message.
+    """
+    full_answer = state.get("answer", "")
+    artifact, final_type, fallback_reason = _build_document_artifact(state, requested, findings)
+
+    result: dict[str, Any] = {
+        "output_type": final_type,
+        "artifact": artifact,
+        "document_body": full_answer,
+        "answer": _file_chat_message(
+            final_type,
+            state.get("key_findings", []),
+            requested=requested,
+            fallback_reason=fallback_reason,
+        ),
+    }
+    if fallback_reason:
+        result["errors"] = [
+            *state.get("errors", []),
+            f"PDF generation failed: {fallback_reason}; delivered DOCX instead",
+        ]
+    return cast(ResearchState, result)
+
+
+def _build_document_artifact(
+    state: ResearchState,
+    output_type: OutputType,
+    findings: list[dict[str, Any]],
+) -> tuple[dict[str, Any], OutputType, str | None]:
+    from backend.skills.document_generation import generate_document
+
+    def generate(kind: OutputType):
+        return generate_document(
+            state.get("answer", ""),
+            output_type=kind,
+            title=state.get("query", "Adaptive Research Report"),
+            key_findings=state.get("key_findings", []),
+            sources=findings,
+        )
+
+    fallback_reason: str | None = None
+    try:
+        path = generate(output_type)
+    except Exception as exc:
+        if output_type != "pdf":
+            raise
+        # Both PDF engines failed: deliver DOCX, but report it instead of hiding it.
+        fallback_reason = (str(exc) or exc.__class__.__name__).strip().replace("\n", " ")[:160]
+        output_type = "docx"
+        path = generate(output_type)
+
+    artifact = {
+        "type": output_type,
+        "href": f"/files/{path.name}",
+        "fileName": path.name,
+    }
+    return artifact, output_type, fallback_reason
+
+
+_CHAT_MESSAGE_LIMIT = 600
+
+
+def _file_chat_message(
+    output_type: OutputType,
+    key_findings: list[str] | None,
+    *,
+    requested: OutputType | None = None,
+    fallback_reason: str | None = None,
+) -> str:
+    label = "PDF" if output_type == "pdf" else "DOCX"
+    message = f"Your {label} report is ready, download it below."
+    if fallback_reason and requested and requested != output_type:
+        reason = fallback_reason[:100]
+        message += (
+            f" I could not create the {'PDF' if requested == 'pdf' else 'DOCX'} ({reason}), "
+            f"so I delivered a {label} instead."
+        )
+
+    bullets = []
+    for finding in (key_findings or [])[:3]:
+        text = " ".join(str(finding).split())
+        if text:
+            bullets.append(f"- {text[:140].rstrip()}{'...' if len(text) > 140 else ''}")
+    if bullets:
+        message += "\n\nKey findings:\n" + "\n".join(bullets)
+
+    if len(message) > _CHAT_MESSAGE_LIMIT:
+        message = message[: _CHAT_MESSAGE_LIMIT - 3].rstrip() + "..."
+    return message
 
 
 async def _resolve_final_output_type(state: ResearchState, output_type: OutputType) -> OutputType:
@@ -301,35 +402,6 @@ async def _build_artifact(
                 for item in findings[:12]
             ],
         }
-    if output_type in ("docx", "pdf"):
-        from backend.skills.document_generation import generate_document
-
-        try:
-            path = generate_document(
-                state.get("answer", ""),
-                output_type=output_type,
-                title=state.get("query", "Adaptive Research Report"),
-                key_findings=state.get("key_findings", []),
-                sources=findings,
-            )
-        except (ImportError, OSError):
-            # PDF engine (WeasyPrint) unavailable, e.g. on serverless hosts: fall back to DOCX.
-            if output_type != "pdf":
-                raise
-            output_type = "docx"
-            path = generate_document(
-                state.get("answer", ""),
-                output_type=output_type,
-                title=state.get("query", "Adaptive Research Report"),
-                key_findings=state.get("key_findings", []),
-                sources=findings,
-            )
-        return {
-            "type": output_type,
-            "href": f"/files/{path.name}",
-            "fileName": path.name,
-        }
-
     return None
 
 

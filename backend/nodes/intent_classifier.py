@@ -45,6 +45,41 @@ Use "text" for direct answers and short explanations.
 """
 
 
+_PDF_RE = re.compile(r"\bpdf\b", flags=re.IGNORECASE)
+_DOCX_RE = re.compile(
+    r"\b(?:docx|word\s+docs?|word\s+documents?|ms\s+word)\b",
+    flags=re.IGNORECASE,
+)
+# "brief" is only a deliverable noun when it is not used as an adjective ("a brief overview").
+_GENERATION_RE = re.compile(
+    r"\b(?:create|make|write|generate|give|export|prepare)\b[^.?!\n]{0,40}?"
+    r"\b(?:documents?|reports?|whitepapers?|white\s+papers?"
+    r"|briefs?(?!\s+(?:overview|explanation|summary|description|answer|introduction|intro"
+    r"|history|look|idea|comparison|note|rundown|walkthrough)))\b",
+    flags=re.IGNORECASE,
+)
+
+
+def detect_explicit_document_format(query: str) -> OutputType | None:
+    """Return "pdf"/"docx" when the user names a document format or asks for a document.
+
+    An explicit format wins over everything except a UI-selected output type. If no format is
+    named but the user asks to generate a document/report, PDF is the default.
+    """
+    text = query or ""
+    pdf_match = _PDF_RE.search(text)
+    docx_match = _DOCX_RE.search(text)
+    if pdf_match and docx_match:
+        return "pdf" if pdf_match.start() < docx_match.start() else "docx"
+    if pdf_match:
+        return "pdf"
+    if docx_match:
+        return "docx"
+    if _GENERATION_RE.search(text):
+        return "pdf"
+    return None
+
+
 def _infer_depth(query: str) -> Depth:
     lowered = query.lower()
     if any(token in lowered for token in ("deep", "comprehensive", "literature review", "market map")):
@@ -57,6 +92,10 @@ def _infer_depth(query: str) -> Depth:
 def _infer_output_type(query: str, current: OutputType | None) -> OutputType:
     if current and current != "text":
         return current
+
+    explicit = detect_explicit_document_format(query)
+    if explicit:
+        return explicit
 
     lowered = query.lower()
     if any(token in lowered for token in ("chart", "graph", "plot", "trend")):
@@ -96,6 +135,7 @@ async def classify_intent(state: ResearchState) -> ResearchState:
         output_type = _resolve_output_type(
             llm_classification["output_type"],
             current_output_type,
+            query,
         )
         return {
             "needs_research": llm_classification.get("needs_research") != "false",
@@ -179,9 +219,13 @@ def _validate_output_type(parsed: dict[str, Any]) -> OutputType | None:
     return output_type  # type: ignore[return-value]
 
 
-def _resolve_output_type(inferred: str, current: OutputType | None) -> OutputType:
+def _resolve_output_type(inferred: str, current: OutputType | None, query: str = "") -> OutputType:
+    # Priority: UI-selected > explicit format in the query > LLM classification.
     if current and current != "text":
         return current
+    explicit = detect_explicit_document_format(query)
+    if explicit:
+        return explicit
     return inferred  # type: ignore[return-value]
 
 

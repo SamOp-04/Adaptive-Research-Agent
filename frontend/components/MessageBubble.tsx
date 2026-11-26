@@ -90,6 +90,7 @@ function displayDomain(url: string) {
 
 function normalizeMarkdown(content: string) {
   return content
+    .replace(/(^|\n)([ \t]*)\\(#{1,6}[ \t]+)/g, "$1$2$3")
     .replace(/\\\*\*/g, "**")
     .replace(/\\\*/g, "*")
     .replace(/\\_/g, "_")

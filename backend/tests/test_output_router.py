@@ -1,9 +1,15 @@
 from __future__ import annotations
 
+import json
+
 import pytest
 
 from backend.nodes.intent_classifier import classify_intent
-from backend.nodes.output_router import _classify_output_with_llm, output_router_node
+from backend.nodes.output_router import (
+    _classify_output_with_llm,
+    _extract_chart_points_with_llm,
+    output_router_node,
+)
 
 
 @pytest.mark.asyncio
@@ -22,6 +28,24 @@ async def test_intent_classifier_uses_llm_output_type(monkeypatch):
 
     assert state["output_type"] == "table"
     assert state["query_type"] == "comparative"
+
+
+@pytest.mark.asyncio
+async def test_explicit_chart_request_overrides_text_classification(monkeypatch):
+    async def fake_classify_with_llm(query: str, conversation_context: str = ""):
+        return {
+            "needs_research": "false",
+            "query_type": "factual",
+            "depth": "standard",
+            "output_type": "text",
+        }
+
+    monkeypatch.setattr("backend.nodes.intent_classifier._classify_with_llm", fake_classify_with_llm)
+
+    state = await classify_intent({"query": "Create a chart of NVIDIA stock before and after the CEO change"})
+
+    assert state["output_type"] == "chart"
+    assert state["needs_research"] is True
 
 
 @pytest.mark.asyncio
@@ -124,6 +148,79 @@ async def test_output_router_skips_chart_artifact_for_fewer_than_three_points(mo
 
     assert state["output_type"] == "chart"
     assert state["artifact"] is None
+    assert "couldn't create a reliable chart" in state["answer"]
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "labels"),
+    [
+        ("Create a chart of stock prices before and after the event", ["Before", "After"]),
+        ("Create a chart of NVIDIA stock 2024 vs 2025", ["2024", "2025"]),
+    ],
+)
+async def test_output_router_allows_two_supported_points_for_explicit_comparison(monkeypatch, query, labels):
+    async def fake_extract_chart_points_with_llm(query, answer, findings):
+        return [
+            {"label": labels[0], "value": 100, "unit": "currency"},
+            {"label": labels[1], "value": 150, "unit": "currency"},
+        ]
+
+    monkeypatch.setattr(
+        "backend.nodes.output_router._extract_chart_points_with_llm",
+        fake_extract_chart_points_with_llm,
+    )
+
+    state = await output_router_node(
+        {
+            "query": query,
+            "output_type": "chart",
+            "answer": "Stock price comparison.",
+            "findings": [
+                {"title": "Price before", "snippet": "The closing price was $100."},
+                {"title": "Price after", "snippet": "The closing price was $150."},
+            ],
+        }
+    )
+
+    assert state["artifact"]["type"] == "chart"
+    assert [point["label"] for point in state["artifact"]["data"]] == labels
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("query", "labels"),
+    [
+        ("Create a chart of stock prices before and after the event", ["Before", "After"]),
+        ("Create a chart of NVIDIA stock 2024 vs 2025", ["2024", "2025"]),
+    ],
+)
+async def test_chart_extractor_validates_two_points_for_explicit_comparison(monkeypatch, query, labels):
+    class FakeClient:
+        async def chat(self, messages, **kwargs):
+            assert "at least 2 comparable points" in messages[1]["content"]
+            return json.dumps(
+                {
+                    "points": [
+                        {"label": labels[0], "value": 100, "unit": "currency"},
+                        {"label": labels[1], "value": 150, "unit": "currency"},
+                    ]
+                }
+            )
+
+    monkeypatch.setattr("backend.nodes.output_router.OllamaClient", lambda: FakeClient())
+
+    points = await _extract_chart_points_with_llm(
+        query,
+        "Stock prices before and after the event.",
+        [
+            {"title": "Price before", "snippet": "The closing price was $100."},
+            {"title": "Price after", "snippet": "The closing price was $150."},
+        ],
+    )
+
+    assert points is not None
+    assert [point["label"] for point in points] == labels
 
 
 @pytest.mark.asyncio

@@ -8,6 +8,8 @@ Router picks `chart` when findings carry numeric/trend structure — time series
 rates, distributions, metric comparisons with extractable values. See `NUMERIC_RE` and
 the late LLM check in `backend/nodes/output_router.py`. Rule of thumb: if the answer's
 core content is "how has X changed" or "how do these numbers compare," it's a chart.
+For chart requests, planning searches for one outcome measured across comparable years or
+groups; only plot it when the findings support that measure and comparison dimension.
 
 **Do not use chart for:** categorical comparisons with no shared numeric axis (that's
 table) — e.g. "pros and cons of X vs Y" is table even though it's "comparative,"
@@ -46,8 +48,9 @@ placeholder.
   border, `text-xs`, max-width so long snippets wrap instead of overflowing.
 - **No 3D, no gradients, no drop shadows on bars** — flat fills only.
 - **Empty/low-confidence state:** if fewer than 3 data points, don't render a chart at
-  all — fall back to a one-line text summary. A 2-bar chart isn't a visualization, it's
-  a sentence pretending to be a chart.
+  all — except for an explicit two-period/category comparison (e.g. before/after or
+  2024 vs 2025) with 2 supported points. Never
+  substitute a generic summary when a requested chart cannot be supported.
 
 ## Do / Don't
 

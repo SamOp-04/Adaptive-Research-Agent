@@ -9,6 +9,8 @@ shared criteria (vendors, options, features, rankings). See
 `backend/nodes/output_router.py`'s `COMPARATIVE_RE` gate and the late LLM check for the
 exact trigger logic. Rule of thumb: if the answer could be read as "X has A, Y has B,
 Z has C" across 3+ items, it's a table.
+For table requests, planning searches for shared decision criteria and reliable evidence
+for those criteria before assembling the comparison.
 
 **Do not use table for:** a single item's attributes (that's short-text or a simple
 list), or a narrative timeline (that's chart if numeric, long-text if not).

@@ -27,6 +27,21 @@ def test_extract_chart_points_fast_keeps_year_labels_and_consistent_units():
     ]
 
 
+def test_extract_chart_points_fast_keeps_sentence_leading_metric_terms():
+    points = extract_chart_points_fast(
+        "population trend",
+        "",
+        [
+            {"title": "Census 2001", "snippet": "Population was 5 million in 2001."},
+            {"title": "Census 2011", "snippet": "Population was 6 million in 2011."},
+            {"title": "Census 2021", "snippet": "Population was 7 million in 2021."},
+        ],
+    )
+
+    assert points is not None
+    assert [point["label"] for point in points] == ["2001", "2011", "2021"]
+
+
 def test_extract_chart_points_fast_rejects_mixed_units():
     points = extract_chart_points_fast(
         "market performance",
@@ -34,6 +49,20 @@ def test_extract_chart_points_fast_rejects_mixed_units():
         [
             {"title": "Revenue", "snippet": "Revenue was $3 million in 2026."},
             {"title": "Margin", "snippet": "Margin was 14% in 2026."},
+        ],
+    )
+
+    assert points is None
+
+
+def test_extract_chart_points_fast_rejects_different_metrics_with_the_same_unit():
+    points = extract_chart_points_fast(
+        "compare financial metrics",
+        "Acme revenue was 15%. Acme profit was 12%. Acme margin was 10%.",
+        [
+            {"title": "Acme financials", "snippet": "Acme revenue was 15%."},
+            {"title": "Acme financials", "snippet": "Acme profit was 12%."},
+            {"title": "Acme financials", "snippet": "Acme margin was 10%."},
         ],
     )
 

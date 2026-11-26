@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import pytest
 
-from backend.nodes.research import research_node
+from backend.nodes.research import research_node, topical_relevance_score
 from backend.skills import web_research
 from backend.skills.web_research import SearchResult
 
@@ -25,6 +25,20 @@ async def test_research_node_scores_results(monkeypatch):
 
     assert state["findings"][0]["title"] == "Test Source"
     assert state["findings"][0]["credibility"]["tier"] == "high"
+
+
+def test_topical_relevance_rejects_unrelated_ai_regulation_result_for_nvidia_stocks():
+    score = topical_relevance_score(
+        "create a chart on nvidia stocks before and after the ceo changes",
+        "create a chart on nvidia stocks before and after the ceo changes",
+        {
+            "title": "The EU and U.S. diverge on AI regulation",
+            "url": "https://brookings.edu/ai-regulation",
+            "snippet": "The EU and U.S. approaches to AI risk management diverge.",
+        },
+    )
+
+    assert score == 0
 
 
 @pytest.mark.asyncio

@@ -21,6 +21,7 @@ class _Candidate(TypedDict):
     unit: UnitGroup
     source_index: int
     score: float
+    metric_terms: set[str]
 
 
 NUMBER_RE = re.compile(
@@ -53,6 +54,22 @@ UNIT_PATTERN = re.compile(
     r"\b(crore|lakh|million|billion|trillion|thousand|bps|bn|mn|m|b|k|x)\b",
     flags=re.IGNORECASE,
 )
+METRIC_STOPWORDS = {
+    "a", "an", "and", "are", "as", "at", "be", "been", "between", "by", "data",
+    "for", "from", "had", "has", "have", "in", "into", "is", "it", "its", "of",
+    "on", "or", "per", "reported", "rose", "the", "this", "that", "these", "those",
+    "to", "was", "were", "with", "year", "years",
+}
+METRIC_TERMS = {
+    "adoption", "attendance", "capacity", "cases", "consumption", "cost", "coverage",
+    "customers", "deaths", "debt", "deficit", "demand", "emissions", "employment",
+    "energy", "enrollment", "exports", "fertility", "generation", "gdp", "growth",
+    "imports", "income", "incidence", "inflation", "margin", "market", "mortality",
+    "output", "population", "price", "production", "profit", "productivity",
+    "rainfall", "rate", "return", "revenue", "sales", "salary", "score", "share",
+    "size", "spending", "subscribers", "supply", "temperature", "unemployment",
+    "users", "value", "volume", "wages", "yield",
+}
 
 COUNT_HINT_RE = re.compile(
     r"\b(population|people|persons|residents|users|customers|subscribers|employees|males|females|men|women)\b",
@@ -88,6 +105,10 @@ def extract_chart_points_fast(
 
     units = {candidate["unit"] for candidate in candidates}
     if len(units) != 1:
+        return None
+    if len(candidates) > 1 and not set.intersection(
+        *(candidate["metric_terms"] for candidate in candidates)
+    ):
         return None
 
     return [
@@ -147,6 +168,7 @@ def coerce_chart_value(value: object) -> float | None:
 
 
 def _best_candidate_for_finding(search_context: str, finding: dict[str, Any], source_index: int) -> _Candidate | None:
+    title = str(finding.get("title", "")).strip()
     text = " ".join(
         str(finding.get(field, "")).strip()
         for field in ("title", "snippet")
@@ -177,12 +199,30 @@ def _best_candidate_for_finding(search_context: str, finding: dict[str, Any], so
                     "unit": unit,
                     "source_index": source_index,
                     "score": score,
+                    "metric_terms": _metric_terms(sentence, title),
                 }
             )
 
     if not candidates:
         return None
     return max(candidates, key=lambda candidate: candidate["score"])
+
+
+def _metric_terms(sentence: str, title: str) -> set[str]:
+    if title:
+        sentence = re.sub(re.escape(title), " ", sentence, count=1, flags=re.IGNORECASE)
+    text = NUMBER_RE.sub(" ", sentence)
+    text = PROPER_NOUN_RE.sub(
+        lambda match: match.group(0) if match.group(0).lower() in METRIC_TERMS else " ",
+        text,
+    )
+    text = CATEGORY_RE.sub(" ", text)
+    text = UNIT_PATTERN.sub(" ", text)
+    return {
+        word.lower()
+        for word in re.findall(r"[A-Za-z][A-Za-z-]*", text)
+        if word.lower() not in METRIC_STOPWORDS and len(word) > 2
+    }
 
 
 def _sentences(text: str) -> list[str]:

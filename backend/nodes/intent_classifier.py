@@ -50,6 +50,10 @@ _DOCX_RE = re.compile(
     r"\b(?:docx|word\s+docs?|word\s+documents?|ms\s+word)\b",
     flags=re.IGNORECASE,
 )
+_EXPLICIT_STRUCTURED_OUTPUT_RE = re.compile(
+    r"\b(chart|graph|plot|visualization|table|spreadsheet|matrix)\b",
+    flags=re.IGNORECASE,
+)
 # "brief" is only a deliverable noun when it is not used as an adjective ("a brief overview").
 _GENERATION_RE = re.compile(
     r"\b(?:create|make|write|generate|give|export|prepare)\b[^.?!\n]{0,40}?"
@@ -97,6 +101,10 @@ def _infer_output_type(query: str, current: OutputType | None) -> OutputType:
     if explicit:
         return explicit
 
+    explicit_structured = _detect_explicit_structured_output(query)
+    if explicit_structured:
+        return explicit_structured
+
     lowered = query.lower()
     if any(token in lowered for token in ("chart", "graph", "plot", "trend")):
         return "chart"
@@ -138,7 +146,10 @@ async def classify_intent(state: ResearchState) -> ResearchState:
             query,
         )
         return {
-            "needs_research": llm_classification.get("needs_research") != "false",
+            "needs_research": (
+                llm_classification.get("needs_research") != "false"
+                or _detect_explicit_structured_output(query) is not None
+            ),
             "query_type": llm_classification["query_type"],
             "depth": llm_classification["depth"],
             "output_type": output_type,
@@ -226,7 +237,19 @@ def _resolve_output_type(inferred: str, current: OutputType | None, query: str =
     explicit = detect_explicit_document_format(query)
     if explicit:
         return explicit
+    explicit_structured = _detect_explicit_structured_output(query)
+    if explicit_structured:
+        return explicit_structured
     return inferred  # type: ignore[return-value]
+
+
+def _detect_explicit_structured_output(query: str) -> OutputType | None:
+    match = _EXPLICIT_STRUCTURED_OUTPUT_RE.search(query)
+    if not match:
+        return None
+    if match.group(1).lower() in {"chart", "graph", "plot", "visualization"}:
+        return "chart"
+    return "table"
 
 
 def _infer_needs_research(query: str) -> bool:

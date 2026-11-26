@@ -7,6 +7,7 @@ import {
   CartesianGrid,
   Line,
   LineChart,
+  ReferenceLine,
   ResponsiveContainer,
   Tooltip,
   XAxis,
@@ -111,10 +112,42 @@ export function ChartArtifact({ data }: { data: ChartDatum[] }) {
         {isTimeSeries ? (
           <LineChart data={data} margin={{ top: 8, right: 8, bottom: 32, left: 0 }}>
             <CartesianGrid strokeDasharray="3 3" stroke="var(--app-border)" />
-            <XAxis dataKey={labelKey} interval={0} tick={{ fontSize: 12, fill: axisColor }} />
-            <YAxis domain={valueKey === "credibility" ? [0, 1] : undefined} tick={{ fontSize: 12, fill: axisColor }} />
+            <XAxis
+              dataKey={labelKey}
+              interval={data.length > 12 ? "preserveStartEnd" : 0}
+              minTickGap={24}
+              tick={{ fontSize: 12, fill: axisColor }}
+            />
+            <YAxis
+              domain={
+                valueKey === "credibility"
+                  ? [0, 1]
+                  : [
+                      (min: number) => Math.floor(min - Math.abs(min) * 0.02),
+                      (max: number) => Math.ceil(max + Math.abs(max) * 0.02),
+                    ]
+              }
+              tick={{ fontSize: 12, fill: axisColor }}
+            />
             <Tooltip content={<ChartTooltip valueKey={valueKey} />} />
-            <Line type="monotone" dataKey={valueKey} stroke={accentColor} strokeWidth={2} dot={{ r: 3, fill: accentColor }} />
+            {data
+              .filter((item) => item.event)
+              .map((item) => (
+                <ReferenceLine
+                  key={String(item[labelKey])}
+                  x={item[labelKey] as string}
+                  stroke={axisColor}
+                  strokeDasharray="4 4"
+                  label={{ value: String(item.event), position: "insideTopRight", fontSize: 11, fill: axisColor }}
+                />
+              ))}
+            <Line
+              type="monotone"
+              dataKey={valueKey}
+              stroke={accentColor}
+              strokeWidth={2}
+              dot={data.length > 12 ? false : { r: 3, fill: accentColor }}
+            />
           </LineChart>
         ) : (
           <BarChart data={data} margin={{ top: 8, right: 8, bottom: 32, left: 0 }}>

@@ -23,6 +23,14 @@ def test_markdown_to_html_renders_tables_and_emphasis():
     assert "<code>plain text</code>" in html
 
 
+def test_markdown_to_html_renders_escaped_and_indented_headings():
+    html = markdown_to_html("\\## Findings\n\n   ### Details")
+
+    assert "<h2>Findings</h2>" in html
+    assert "<h3>Details</h3>" in html
+    assert "\\##" not in html
+
+
 def test_parse_markdown_blocks_detects_gfm_table():
     blocks = parse_markdown_blocks("| A | B |\n| --- | --- |\n| 1 | 2 |")
 

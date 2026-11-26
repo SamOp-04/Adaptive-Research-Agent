@@ -28,7 +28,7 @@ class MarkdownBlock:
     rows: list[list[str]] | None = None
 
 
-HEADING_RE = re.compile(r"^(#{1,6})\s+(.+?)\s*$")
+HEADING_RE = re.compile(r"^\s{0,3}\\?(#{1,6})[ \t]+(.+?)\s*$")
 RULE_RE = re.compile(r"^\s{0,3}([-*_])(?:\s*\1){2,}\s*$")
 BULLET_RE = re.compile(r"^\s*[-*+]\s+(.+?)\s*$")
 ORDERED_RE = re.compile(r"^\s*\d+[.)]\s+(.+?)\s*$")

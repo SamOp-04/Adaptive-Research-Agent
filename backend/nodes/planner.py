@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import re
+
 from backend.graph.state import ResearchState
 
 
@@ -31,6 +33,27 @@ def planner_node(state: ResearchState) -> ResearchState:
             f"What are the latest reputable findings about {search_query}?",
             f"What context or tradeoffs matter for {search_query}?",
         ]
+
+    output_type = state.get("output_type", "text")
+    if output_type == "chart":
+        if re.search(r"\bbefore\b", search_query, flags=re.IGNORECASE) and re.search(
+            r"\bafter\b", search_query, flags=re.IGNORECASE
+        ):
+            sub_questions.append(
+                f"For {search_query}, verify whether the named events occurred and find their "
+                "dates, then search for the same metric at comparable points before and after "
+                "each event. Report when no such event or data exists."
+            )
+        else:
+            sub_questions.append(
+                f"For {search_query}, find reliable values for one measurable outcome across "
+                "comparable years or groups, and identify the measure and comparison dimension."
+            )
+    elif output_type == "table":
+        sub_questions.append(
+            f"For {search_query}, identify options that can be compared on shared decision "
+            "criteria and find reliable evidence for those criteria."
+        )
 
     return {"sub_questions": [item for item in sub_questions if item]}
 

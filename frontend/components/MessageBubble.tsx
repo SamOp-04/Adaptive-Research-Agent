@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import Image from "next/image";
 import {
   BarChart3,
   Check,
@@ -8,7 +9,6 @@ import {
   ExternalLink,
   FileDown,
   FileText,
-  Sparkles,
   SlidersHorizontal,
   Table2,
   Type,
@@ -271,7 +271,13 @@ export function MessageBubble({ message }: { message: ChatMessage }) {
   return (
     <article className="group flex animate-fade-in-up justify-start gap-3">
       <div className="mt-0.5 flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-[var(--app-accent-soft)] text-[var(--app-accent)]">
-        <Sparkles className="h-3.5 w-3.5" />
+        <Image
+          src="/logo.png"
+          alt="Adaptive Research Agent"
+          width={28}
+          height={28}
+          className="h-7 w-7 rounded-full object-contain"
+        />
       </div>
 
       <div className="min-w-0 max-w-[min(760px,90%)] flex-1">

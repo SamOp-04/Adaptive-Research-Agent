@@ -1,9 +1,12 @@
 from __future__ import annotations
 
+import asyncio
 import logging
+from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from pathlib import Path
 from time import time
+from typing import Any
 
 from fastapi import Depends, FastAPI
 from fastapi.middleware.cors import CORSMiddleware
@@ -37,6 +40,7 @@ from backend.sse.events import to_sse_payload
 
 
 logger = logging.getLogger(__name__)
+STREAM_HEARTBEAT_INTERVAL_SECONDS = 15
 
 
 @asynccontextmanager
@@ -112,12 +116,16 @@ async def chat_stream(
     conversation_context = await _recent_session_context(db, session_id)
 
     async def events():
-        async for event in stream_research_graph(
+        graph_events = stream_research_graph(
             q,
             session_id=session_id,
             output_type=output_type,
             conversation_context=conversation_context,
-        ):
+        )
+        async for event in _with_heartbeats(graph_events):
+            if event.get("event") == "heartbeat":
+                yield event
+                continue
             if event.get("step") == "complete":
                 payload = event.get("payload")
                 if isinstance(payload, dict):
@@ -200,6 +208,37 @@ async def _persist_chat_turn(db: AsyncSession, user_message: str, state: dict[st
         )
     )
     await db.commit()
+
+
+async def _with_heartbeats(
+    source: AsyncIterator[dict[str, Any]],
+    *,
+    interval_seconds: float = STREAM_HEARTBEAT_INTERVAL_SECONDS,
+) -> AsyncIterator[dict[str, Any]]:
+    iterator = source.__aiter__()
+    pending_event = asyncio.create_task(iterator.__anext__())
+    try:
+        while True:
+            completed, _ = await asyncio.wait({pending_event}, timeout=interval_seconds)
+            if not completed:
+                yield {"event": "heartbeat", "data": "{}"}
+                continue
+
+            try:
+                event = pending_event.result()
+            except StopAsyncIteration:
+                return
+
+            yield event
+            pending_event = asyncio.create_task(iterator.__anext__())
+    finally:
+        if not pending_event.done():
+            pending_event.cancel()
+            try:
+                await pending_event
+            except asyncio.CancelledError:
+                pass
+        await iterator.aclose()
 
 
 def _cleanup_generated_files(*, max_age_seconds: int = 7 * 24 * 60 * 60) -> None:

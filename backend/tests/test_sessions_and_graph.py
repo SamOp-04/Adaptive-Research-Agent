@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import asyncio
+
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -7,7 +9,7 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from backend.db.database import Base
 from backend.db.models import Message
 from backend.graph.build_graph import run_research_graph
-from backend.main import _persist_chat_turn, _recent_session_context
+from backend.main import _persist_chat_turn, _recent_session_context, _with_heartbeats
 
 
 @pytest.mark.asyncio
@@ -77,3 +79,18 @@ async def test_run_research_graph_continues_after_node_failure(monkeypatch):
         "running",
         "completed",
     ]
+
+
+@pytest.mark.asyncio
+async def test_stream_emits_heartbeats_while_waiting_for_graph_event():
+    async def delayed_events():
+        await asyncio.sleep(0.03)
+        yield {"step": "complete"}
+
+    events = [
+        event
+        async for event in _with_heartbeats(delayed_events(), interval_seconds=0.005)
+    ]
+
+    assert any(event.get("event") == "heartbeat" for event in events)
+    assert events[-1] == {"step": "complete"}

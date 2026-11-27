@@ -13,7 +13,7 @@ This scaffold contains a FastAPI backend and a Next.js frontend for an adaptive 
 
 ## Pipeline
 
-The graph chooses the response format before research starts. The intent classifier reads the raw user request, calls the configured Ollama model, and sets `query_type`, `depth`, and `output_type`. If the LLM classification fails, a keyword heuristic is used as a fallback.
+The graph chooses the response format before research starts. The intent classifier reads the raw user request, calls the configured Groq model, and sets `query_type`, `depth`, and `output_type`. If the LLM classification fails, a keyword heuristic is used as a fallback.
 
 The later output router builds the final artifact for the selected `output_type`: text, chart, table, DOCX, or PDF. It preserves explicit non-text requests, but when the early classifier left the format as default `text` and the retrieved findings have clear numeric or comparative structure, it runs one cheap JSON-only LLM check against the findings and synthesized answer. That late check can upgrade ambiguous text output to a chart or table while avoiding format flip-flopping for explicit requests.
 
@@ -35,15 +35,14 @@ C:\msys64\usr\bin\pacman.exe -S --needed mingw-w64-x86_64-pango
 
 The backend automatically looks in `C:\msys64\mingw64\bin` before importing WeasyPrint. For direct CLI use, launch with that directory on `PATH`.
 
-For Ollama Cloud, put these in `backend/.env`:
+Configure the Groq API key and, optionally, the model in `backend/.env`:
 
 ```bash
-OLLAMA_API_KEY=your_api_key
-OLLAMA_HOST=https://ollama.com
-OLLAMA_MODEL=gpt-oss:120b
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-120b
 ```
 
-If `OLLAMA_API_KEY` is set and the host is blank or still pointed at localhost, the backend automatically uses `https://ollama.com`.
+The backend sends chat completion requests to Groq over HTTPS.
 
 ## Frontend
 

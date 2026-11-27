@@ -5,7 +5,7 @@ import re
 from typing import Any
 
 from backend.graph.state import Depth, OutputType, ResearchState
-from backend.llm.ollama_client import OllamaClient
+from backend.llm.groq_client import GroqClient
 from backend.skills.intent_keywords import (
     detect_explicit_document_format as _shared_detect_explicit_document_format,
     infer_query_type,
@@ -130,7 +130,7 @@ async def _classify_with_llm(query: str, conversation_context: str = "") -> dict
         },
     ]
     try:
-        raw = await OllamaClient().chat(messages)
+        raw = await GroqClient().chat(messages)
         parsed = _extract_json_object(raw)
     except Exception:
         return None

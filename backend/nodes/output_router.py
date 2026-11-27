@@ -5,7 +5,7 @@ from datetime import date, datetime
 from typing import Any, cast
 
 from backend.graph.state import OutputType, ResearchState
-from backend.llm.ollama_client import OllamaClient
+from backend.llm.groq_client import GroqClient
 from backend.nodes.intent_classifier import _extract_json_object, _validate_output_type
 from backend.skills.chart_extraction import (
     ChartPoint,
@@ -396,7 +396,7 @@ async def _classify_output_with_llm(
         },
     ]
     try:
-        raw = await OllamaClient().chat(messages, temperature=0.0)
+        raw = await GroqClient().chat(messages, temperature=0.0)
         parsed = _extract_json_object(raw)
     except Exception:
         return None
@@ -422,7 +422,7 @@ async def _extract_chart_points_with_llm(
         },
     ]
     try:
-        raw = await OllamaClient().chat(messages, temperature=0.0)
+        raw = await GroqClient().chat(messages, temperature=0.0)
         parsed = _extract_json_object(raw)
     except Exception:
         return None
@@ -621,7 +621,7 @@ async def _extract_comparison_table_with_llm(
         },
     ]
     try:
-        raw = await OllamaClient().chat(messages, temperature=0.0)
+        raw = await GroqClient().chat(messages, temperature=0.0)
         parsed = _extract_json_object(raw)
     except Exception:
         return None
@@ -771,7 +771,7 @@ async def _extract_event_dates_with_llm(
         },
     ]
     try:
-        raw = await OllamaClient().chat(messages, temperature=0.0)
+        raw = await GroqClient().chat(messages, temperature=0.0)
         parsed = _extract_json_object(raw)
     except Exception:
         return []

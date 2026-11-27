@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from backend.graph.state import ResearchState, SourceFinding
-from backend.llm.ollama_client import answer_without_sources, strip_refusal_sentences, synthesize_with_ollama
+from backend.llm.groq_client import answer_without_sources, strip_refusal_sentences, synthesize_with_groq
 
 
 async def synthesis_node(state: ResearchState) -> ResearchState:
@@ -33,7 +33,7 @@ async def synthesis_node(state: ResearchState) -> ResearchState:
             "key_findings": [],
         }
 
-    answer = await synthesize_with_ollama(
+    answer = await synthesize_with_groq(
         state.get("query", ""),
         findings,
         output_type=output_type,

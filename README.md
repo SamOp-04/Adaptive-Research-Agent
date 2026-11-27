@@ -13,7 +13,7 @@ Ask a question. The agent classifies your intent, plans sub-questions, searches 
   <img alt="FastAPI" src="https://img.shields.io/badge/FastAPI-0.115-009688?logo=fastapi&logoColor=white" />
   <img alt="Python" src="https://img.shields.io/badge/Python-3.12-3776AB?logo=python&logoColor=white" />
   <img alt="Postgres" src="https://img.shields.io/badge/Postgres-Supabase%20%7C%20Neon-4169E1?logo=postgresql&logoColor=white" />
-  <img alt="Ollama" src="https://img.shields.io/badge/LLM-Ollama-111111?logo=ollama&logoColor=white" />
+  <img alt="Groq" src="https://img.shields.io/badge/LLM-Groq-f55036?logo=groq&logoColor=white" />
   <img alt="Deploy" src="https://img.shields.io/badge/Deploy-Vercel-000000?logo=vercel&logoColor=white" />
   <img alt="License: MIT" src="https://img.shields.io/badge/License-MIT-green.svg" />
 </p>
@@ -97,7 +97,7 @@ flowchart LR
     end
 
     DB[("Postgres<br/>Supabase or Neon<br/>SQLite locally")]
-    LLM["Ollama<br/>Cloud or local"]
+    LLM["Groq API<br/>openai/gpt-oss-120b"]
     SEARCH["Tavily<br/>DuckDuckGo fallback"]
 
     UI -- "SSE + JSON" --> PROXY
@@ -125,7 +125,7 @@ sequenceDiagram
     actor U as User
     participant FE as Next.js (proxy)
     participant API as FastAPI
-    participant LLM as Ollama
+    participant LLM as Groq
     participant WEB as Tavily / DuckDuckGo
     participant DB as Postgres
 
@@ -203,7 +203,7 @@ In the UI each source shows a three-state badge: **High** (≥ 0.75), **Medium**
 
 **Backend:** FastAPI, Pydantic v2, SQLAlchemy 2 (async), sse-starlette, python-docx, tenacity for retries.
 
-**AI and retrieval:** Ollama (Ollama Cloud or a local model), Tavily search with DuckDuckGo fallback, LangGraph definition of the pipeline.
+**AI and retrieval:** Groq API (`openai/gpt-oss-120b` by default), Tavily search with DuckDuckGo fallback, LangGraph definition of the pipeline.
 
 **Data:** SQLite for local development, hosted Postgres (Supabase or Neon) in production via `asyncpg`.
 
@@ -220,7 +220,7 @@ Adaptive-Research-Agent/
 ├── backend/
 │   ├── main.py                  # FastAPI app, routes, lifespan, file cleanup
 │   ├── config/
-│   │   ├── settings.py          # Pydantic settings, Ollama host/model resolution
+│   │   ├── settings.py          # Pydantic settings, Groq API key/model configuration
 │   │   └── source_credibility.json
 │   ├── graph/
 │   │   ├── state.py             # ResearchState, OutputType, StepEvent types
@@ -239,7 +239,7 @@ Adaptive-Research-Agent/
 │   │   ├── DESIGN.md            # Shared design tokens
 │   │   └── design-skills/       # Per-output-type design rules
 │   ├── files/                   # DOCX, PDF and markdown rendering helpers
-│   ├── llm/ollama_client.py     # Async Ollama client and prompts
+│   ├── llm/groq_client.py       # Async Groq client and prompts
 │   ├── db/                      # Async engine, session factory, models
 │   ├── sse/events.py            # Step event and SSE payload helpers
 │   └── tests/                   # pytest suite
@@ -260,7 +260,7 @@ Adaptive-Research-Agent/
 
 - Python 3.11 or newer (3.12 recommended)
 - Node.js 18 or newer
-- An Ollama setup: an [Ollama Cloud](https://ollama.com) API key, or a local Ollama server with a model pulled
+- A [Groq API key](https://console.groq.com/keys)
 - Optional: a [Tavily](https://tavily.com) API key for higher-quality search (DuckDuckGo is used otherwise)
 
 ### 1. Clone and install the backend
@@ -288,11 +288,12 @@ Edit `backend/.env`:
 
 ```dotenv
 TAVILY_API_KEY=your_tavily_key          # optional
-OLLAMA_API_KEY=your_ollama_cloud_key    # leave empty for a local Ollama server
-OLLAMA_HOST=https://ollama.com          # or http://localhost:11434
-OLLAMA_MODEL=gpt-oss:120b
+GROQ_API_KEY=your_groq_api_key
+GROQ_MODEL=openai/gpt-oss-120b          # optional; this is the default
 DATABASE_URL=sqlite+aiosqlite:///./adaptive_research_agent.db
 ```
+
+The backend sends LLM requests to Groq's API using `GROQ_API_KEY`.
 
 ### 3. Run the backend (from the repo root)
 
@@ -328,15 +329,16 @@ PDF generation uses WeasyPrint, which needs native Pango libraries.
 
 ## Configuration
 
-### Backend (`backend/.env` locally, Vercel Environment Variables in production)
+### Backend (`backend/.env`)
 
 | Variable | Required | Description |
 |---|---|---|
 | `DATABASE_URL` | Yes | Local: `sqlite+aiosqlite:///./adaptive_research_agent.db`. Production: your Postgres URL (see below). |
-| `OLLAMA_API_KEY` | For Ollama Cloud | If set while the host is blank or localhost, the app switches to `https://ollama.com` automatically. |
-| `OLLAMA_HOST` | No | Defaults to `http://localhost:11434`, or `https://ollama.com` when an API key is set. |
-| `OLLAMA_MODEL` | No | Defaults to `gpt-oss:120b` with an API key, otherwise `qwen2.5:14b-instruct-q4_K_M`. |
+| `GROQ_API_KEY` | Yes | API key for Groq chat completions. |
+| `GROQ_MODEL` | No | Groq model name; defaults to `openai/gpt-oss-120b`. |
 | `TAVILY_API_KEY` | No | Enables Tavily search. Without it the app uses DuckDuckGo only. |
+
+The backend must be able to reach Groq's API over HTTPS.
 
 **Postgres URL format.** You can paste the connection string straight from Supabase or Neon. The backend rewrites `postgres://` and `postgresql://` to `postgresql+asyncpg://`, maps `sslmode` to `ssl`, and drops `channel_binding`. Add `?ssl=require` if your provider's string has no SSL parameter:
 
@@ -401,7 +403,7 @@ The repo deploys as **two Vercel projects** from the same GitHub repository.
 
 1. Import the repo. Set **Root Directory** to the repo root (leave it blank).
 2. Set **Framework Preset** to *Other*. Leave **Build Command**, **Output Directory** and **Install Command** empty, so Vercel installs `requirements.txt` itself and can optimize the bundle.
-3. Add environment variables: `DATABASE_URL`, `OLLAMA_API_KEY`, `OLLAMA_HOST`, `OLLAMA_MODEL`, and optionally `TAVILY_API_KEY`.
+3. Add `DATABASE_URL`, `GROQ_API_KEY`, and optionally `GROQ_MODEL` and `TAVILY_API_KEY`.
 4. Deploy, then verify:
    ```bash
    curl -i https://<your-backend>.vercel.app/health
@@ -434,7 +436,7 @@ The suite covers intent classification, credibility scoring, the research node, 
 
 ## Known limitations
 
-- Answer quality depends on the configured Ollama model and on what the search providers return. DuckDuckGo results are less reliable than Tavily.
+- Answer quality depends on the configured Groq model and on what the search providers return. DuckDuckGo results are less reliable than Tavily.
 - Chart extraction only produces charts when the sources contain clearly comparable numbers. Otherwise the answer stays text or becomes a table.
 - There is no user authentication yet, so sessions are shared across all visitors of a deployment.
 - Credibility tiers are a curated allow and deny list, not a live reputation service.
@@ -455,5 +457,5 @@ Released under the [MIT License](LICENSE).
 ---
 
 <div align="center">
-Built with FastAPI, Next.js and Ollama.
+Built with FastAPI, Next.js and Groq.
 </div>

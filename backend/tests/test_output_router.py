@@ -22,7 +22,7 @@ def _patch_table_extractor(monkeypatch, response: str | None = None):
                 raise RuntimeError("no table response configured")
             return response
 
-    monkeypatch.setattr("backend.nodes.output_router.OllamaClient", lambda: FakeClient())
+    monkeypatch.setattr("backend.nodes.output_router.GroqClient", lambda: FakeClient())
 
 
 def test_comparison_table_validator_requires_two_criteria_with_real_values():
@@ -383,7 +383,7 @@ async def test_chart_extractor_validates_two_points_for_explicit_comparison(monk
                 }
             )
 
-    monkeypatch.setattr("backend.nodes.output_router.OllamaClient", lambda: FakeClient())
+    monkeypatch.setattr("backend.nodes.output_router.GroqClient", lambda: FakeClient())
 
     points = await _extract_chart_points_with_llm(
         query,
@@ -759,7 +759,7 @@ async def test_output_router_late_llm_uses_json_fallback_and_validation(monkeypa
         async def chat(self, messages, **kwargs):
             return 'Sure: {"output_type": "chart"}'
 
-    monkeypatch.setattr("backend.nodes.output_router.OllamaClient", lambda: FakeClient())
+    monkeypatch.setattr("backend.nodes.output_router.GroqClient", lambda: FakeClient())
 
     output_type = await _classify_output_with_llm(
         query="Show the revenue trend",
@@ -783,7 +783,7 @@ async def test_output_router_late_llm_rejects_invalid_output_type(monkeypatch):
         async def chat(self, messages, **kwargs):
             return '{"output_type": "slides"}'
 
-    monkeypatch.setattr("backend.nodes.output_router.OllamaClient", lambda: FakeClient())
+    monkeypatch.setattr("backend.nodes.output_router.GroqClient", lambda: FakeClient())
 
     output_type = await _classify_output_with_llm(
         query="Show the revenue trend",

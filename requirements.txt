@@ -6,8 +6,8 @@ python-multipart==0.0.12
 # --- Agent orchestration ---
 langgraph==0.2.39
 
-# --- LLM (Ollama) ---
-ollama==0.3.3
+# --- LLM (Groq) ---
+groq==0.11.0
 
 # --- Search / retrieval ---
 tavily-python==0.5.0

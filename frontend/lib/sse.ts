@@ -47,6 +47,7 @@ export function openChatStream(request: StreamRequest, handlers: StreamHandlers)
 
   resetStallTimer();
   source.addEventListener("open", resetStallTimer);
+  source.addEventListener("heartbeat", resetStallTimer);
 
   source.addEventListener("step", (event) => {
     resetStallTimer();
